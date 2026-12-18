@@ -118,9 +118,11 @@ import kotlin.math.roundToInt
 
 private enum class AnalysisStep {
     TRIM,
+    CALIBRATE_FRAME,
     CALIBRATE_TOP,
     CALIBRATE_BOTTOM,
     CALIBRATE_CONFIRM,
+    FIND_IMPACT_FRAME,
     PICK_BALL_START,
     ADVANCE_FRAME,
     PICK_BALL_NEXT,
@@ -903,13 +905,69 @@ fun AnalysisScreen(
                             onTogglePlay = { isPlaying = !isPlaying }
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("1/4단계: 비디오 자르기", color = TextSecondary, fontSize = 12.sp)
+                        Text("1/4단계: 구간 자르기", color = TextSecondary, fontSize = 12.sp)
                         Text(
-                            "핸들을 움직여 서브 임팩트 구간을 분리하세요",
+                            "핸들을 움직여 스윙 전체 구간을 분리하세요",
                             color = TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                        )
+                        Button(
+                            onClick = {
+                                isPlaying = false
+                                pushUndo()
+                                step = AnalysisStep.CALIBRATE_FRAME
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = TennisYellow)
+                        ) {
+                            Text("범위 확인", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+                    }
+
+                    AnalysisStep.CALIBRATE_FRAME -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(formatMs(currentTimeMs), color = CalibrationGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("길이 보정 프레임 찾기", color = TextSecondary, fontSize = 12.sp)
+                            Text(formatMs(trimEndMs), color = TextSecondary, fontSize = 12.sp)
+                        }
+                        Slider(
+                            value = currentTimeMs.toFloat(),
+                            onValueChange = {
+                                isPlaying = false
+                                currentTimeMs = it.toLong()
+                            },
+                            valueRange = trimStartMs.toFloat()..trimEndMs.toFloat().coerceAtLeast(trimStartMs + 100f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = CalibrationGreen,
+                                activeTrackColor = CalibrationGreen
+                            )
+                        )
+                        FrameTransportRow(
+                            frameMs = frameMs,
+                            fiveFrameMs = fiveFrameMs,
+                            isPlaying = isPlaying,
+                            onStep = { delta ->
+                                isPlaying = false
+                                currentTimeMs = (currentTimeMs + delta).coerceIn(trimStartMs, trimEndMs)
+                            },
+                            onTogglePlay = { isPlaying = !isPlaying }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("2/4단계: 길이 보정 (프레임 선택)", color = CalibrationGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "라켓이 정면으로 가장 잘 보이는 프레임을 선택하세요",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
                         )
                         Button(
                             onClick = {
@@ -921,9 +979,9 @@ fun AnalysisScreen(
                                 .fillMaxWidth()
                                 .height(48.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TennisYellow)
+                            colors = ButtonDefaults.buttonColors(containerColor = CalibrationGreen)
                         ) {
-                            Text("범위 확인", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("이 프레임에서 길이 보정", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
                     }
 
@@ -991,6 +1049,62 @@ fun AnalysisScreen(
                             onClick = {
                                 pushUndo()
                                 poseGuide = null
+                                step = AnalysisStep.FIND_IMPACT_FRAME
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = TennisYellow)
+                        ) {
+                            Text("길이 보정 완료 → 속도 추적으로", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                    }
+
+                    AnalysisStep.FIND_IMPACT_FRAME -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(formatMs(currentTimeMs), color = TennisYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("임팩트 프레임 찾기", color = TextSecondary, fontSize = 12.sp)
+                            Text(formatMs(trimEndMs), color = TextSecondary, fontSize = 12.sp)
+                        }
+                        Slider(
+                            value = currentTimeMs.toFloat(),
+                            onValueChange = {
+                                isPlaying = false
+                                currentTimeMs = it.toLong()
+                            },
+                            valueRange = trimStartMs.toFloat()..trimEndMs.toFloat().coerceAtLeast(trimStartMs + 100f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = TennisYellow,
+                                activeTrackColor = TennisYellow
+                            )
+                        )
+                        FrameTransportRow(
+                            frameMs = frameMs,
+                            fiveFrameMs = fiveFrameMs,
+                            isPlaying = isPlaying,
+                            onStep = { delta ->
+                                isPlaying = false
+                                currentTimeMs = (currentTimeMs + delta).coerceIn(trimStartMs, trimEndMs)
+                            },
+                            onTogglePlay = { isPlaying = !isPlaying }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("3/4단계: 속도 추적 (임팩트 프레임)", color = TennisYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "공이 라켓에 맞는 임팩트 프레임으로 이동하세요",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+                        )
+                        Button(
+                            onClick = {
+                                isPlaying = false
+                                pushUndo()
                                 step = AnalysisStep.PICK_BALL_START
                             },
                             modifier = Modifier
@@ -999,12 +1113,12 @@ fun AnalysisScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = TennisYellow)
                         ) {
-                            Text("라켓 보정 확정", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("임팩트 프레임 확정", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
                     }
 
                     AnalysisStep.PICK_BALL_START -> {
-                        Text("2/4단계: 시작 공 위치", color = TextSecondary, fontSize = 12.sp)
+                        Text("3/4단계: 속도 추적 (임팩트 공 선택)", color = TennisYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "공을 터치하거나 AI 자동 찾기를 누르세요",
                             color = TextPrimary,
@@ -1095,7 +1209,7 @@ fun AnalysisScreen(
                             onTogglePlay = { isPlaying = !isPlaying }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text("3/4단계: 추적", color = TextSecondary, fontSize = 12.sp)
+                        Text("4/4단계: 속도 추적 (프레임 이동)", color = TextSecondary, fontSize = 12.sp)
                         Text(
                             "1~3프레임 앞으로 이동하세요",
                             color = TextPrimary,
