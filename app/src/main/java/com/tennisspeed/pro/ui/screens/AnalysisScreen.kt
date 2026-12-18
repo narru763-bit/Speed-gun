@@ -3,7 +3,10 @@ package com.tennisspeed.pro.ui.screens
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.net.Uri
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -80,6 +84,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.tennisspeed.pro.data.AppSettings
 import com.tennisspeed.pro.data.NormalizedPoint
 import com.tennisspeed.pro.data.PlayerProfile
@@ -185,6 +190,7 @@ fun AnalysisScreen(
 
     var currentFrame by remember { mutableStateOf<Bitmap?>(null) }
     var previousBallFrame by remember { mutableStateOf<Bitmap?>(null) }
+    var activeVideoView by remember { mutableStateOf<VideoView?>(null) }
 
     var calTop by remember { mutableStateOf<NormalizedPoint?>(null) }
     var calBottom by remember { mutableStateOf<NormalizedPoint?>(null) }
@@ -236,17 +242,29 @@ fun AnalysisScreen(
         pendingBallPoint = null
     }
 
-    LaunchedEffect(currentTimeMs) {
-        currentFrame = decoder.getFrameAtUs(currentTimeMs * 1000L)
+    LaunchedEffect(currentTimeMs, isPlaying) {
+        if (!isPlaying || currentFrame == null) {
+            currentFrame = decoder.getFrameAtUs(currentTimeMs * 1000L)
+        }
     }
 
     LaunchedEffect(isPlaying, trimStartMs, trimEndMs) {
         if (isPlaying) {
             while (isPlaying) {
-                delay(frameMs.coerceIn(16L, 66L))
-                val next = currentTimeMs + frameMs
-                currentTimeMs = if (next >= trimEndMs) trimStartMs else next
+                delay(40L)
+                val vv = activeVideoView
+                if (vv != null && vv.isPlaying) {
+                    val pos = vv.currentPosition.toLong()
+                    if (pos >= trimEndMs) {
+                        vv.seekTo(trimStartMs.toInt())
+                        currentTimeMs = trimStartMs
+                    } else if (pos >= trimStartMs) {
+                        currentTimeMs = pos
+                    }
+                }
             }
+        } else {
+            runCatching { activeVideoView?.pause() }
         }
     }
 
@@ -488,8 +506,44 @@ fun AnalysisScreen(
                     )
                 }
         ) {
+            if (isPlaying) {
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            val vv = VideoView(ctx).apply {
+                                layoutParams = FrameLayout.LayoutParams(
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    Gravity.CENTER
+                                )
+                                setVideoURI(videoUri)
+                                setOnPreparedListener { mp ->
+                                    mp.isLooping = false
+                                    val startAt = currentTimeMs.coerceIn(trimStartMs, trimEndMs).toInt()
+                                    seekTo(startAt)
+                                    start()
+                                }
+                                setOnCompletionListener {
+                                    seekTo(trimStartMs.toInt())
+                                    start()
+                                }
+                            }
+                            activeVideoView = vv
+                            addView(vv)
+                        }
+                    },
+                    onRelease = {
+                        runCatching { activeVideoView?.stopPlayback() }
+                        activeVideoView = null
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(scaleX = zoomScale, scaleY = zoomScale)
+                )
+            }
+
             val frameBmp = currentFrame
-            if (frameBmp != null) {
+            if (!isPlaying && frameBmp != null) {
                 val imgBmp = remember(frameBmp) { frameBmp.asImageBitmap() }
                 Image(
                     bitmap = imgBmp,
@@ -668,7 +722,7 @@ fun AnalysisScreen(
                         )
                     }
                 }
-            } else {
+            } else if (!isPlaying) {
                 CircularProgressIndicator(
                     color = TennisYellow,
                     modifier = Modifier.align(Alignment.Center)
@@ -801,9 +855,27 @@ fun AnalysisScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(formatMs(trimStartMs), color = TextSecondary, fontSize = 12.sp)
-                            Text("구간 자르기", color = TennisYellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "현재 ${formatMs(currentTimeMs)}",
+                                color = TennisYellow,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(formatMs(trimEndMs), color = TextSecondary, fontSize = 12.sp)
                         }
+                        LinearProgressIndicator(
+                            progress = {
+                                ((currentTimeMs - trimStartMs).toFloat() /
+                                    (trimEndMs - trimStartMs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = TennisYellow,
+                            trackColor = SurfaceElevated
+                        )
                         RangeSlider(
                             value = trimStartMs.toFloat()..trimEndMs.toFloat(),
                             onValueChange = { range ->
